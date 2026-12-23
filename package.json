@@ -1,0 +1,61 @@
+{
+  "name": "magpie-plugin-modeldial",
+  "version": "0.4.4",
+  "description": "Modeldial: a page in magpie's window showing every model the gateway serves, ranked and scored against modeldial.com's leaderboard — overall, five axes, elapsed time and cost — one row per model with its maker's icon and the gateway's own names under it",
+  "type": "module",
+  "main": "index.js",
+  "files": [
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "index.js",
+    "server.js",
+    "ui.html",
+    "theme.js",
+    "ui.js",
+    "page/index.html",
+    "page/open.js",
+    "page/modeldial-micro.svg",
+    "page/wordmark.svg"
+  ],
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "magpie-page",
+    "modeldial",
+    "leaderboard"
+  ],
+  "license": "MIT",
+  "author": "mokeyjay",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mokeyjay/magpie-plugin-modeldial.git"
+  },
+  "homepage": "https://github.com/mokeyjay/magpie-plugin-modeldial",
+  "bugs": {
+    "url": "https://github.com/mokeyjay/magpie-plugin-modeldial/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node test/smoke.mjs"
+  },
+  "magpie": {
+    "name": "Modeldial",
+    "icon": "data:image/svg+xml;charset=utf-8,%3C%3Fxml version%3D%221.0%22 encoding%3D%22UTF-8%22%3F%3E%0A%3Csvg xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22 version%3D%221.1%22 width%3D%2232%22 height%3D%2232%22 viewBox%3D%220 0 32 32%22 role%3D%22img%22 aria-label%3D%22ModelDial%22%3E%0A  %3Cstyle%3E%40media (prefers-color-scheme%3Adark)%7B%23symbol%7Bfill%3A%23FFFFFF%7D%7D%3C%2Fstyle%3E%0A  %3Ctitle%3EModelDial%3C%2Ftitle%3E%0A  %3Cdesc%3EModelDial B1 optical small-size symbol for 32px. Simplified closed vector paths with transparent background.%3C%2Fdesc%3E%0A  %3Cg id%3D%22symbol%22 fill%3D%22%23171B24%22 fill-rule%3D%22nonzero%22 transform%3D%22translate(1 5.9) scale(0.1271186441 0.1402777778)%22%3E%0A    %3Cpath id%3D%22micro-left%22 d%3D%22M68 50C60 61 56 77 56 92V116C56 136 38 144 12 144C4 144 0 142 0 134V92C0 73 10 60 24 52C36 45 54 43 68 50Z%22 %2F%3E%0A    %3Cpath id%3D%22micro-middle%22 d%3D%22M79 41C104 20 138 5 155 31C160 40 160 51 160 63V104C160 127 149 137 134 137C119 137 108 124 108 107V66C108 49 96 39 79 41Z%22 %2F%3E%0A    %3Cpath id%3D%22micro-right%22 d%3D%22M146 143C169 129 181 110 181 86V57C181 33 188 15 211 5C222 0.5 236 -3 236 9V58C236 101 205 136 166 143C158 144 152 144 146 143Z%22 %2F%3E%0A  %3C%2Fg%3E%0A%3C%2Fsvg%3E%0A",
+    "summary": {
+      "en": "A page in magpie's window: every model the gateway serves, ranked and scored against modeldial.com's leaderboard.",
+      "zh": "magpie 窗口里的一页：网关提供的所有模型，按 modeldial.com 榜单评分排名。"
+    },
+    "page": {
+      "title": "Modeldial",
+      "file": "page/index.html",
+      "icon": "page/modeldial-micro.svg",
+      "service": {
+        "port": 3477,
+        "option": "port"
+      }
+    }
+  }
+}
