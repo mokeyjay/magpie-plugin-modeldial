@@ -1,7 +1,7 @@
 {
   "name": "magpie-plugin-modeldial",
-  "version": "0.4.4",
-  "description": "Modeldial: a page in magpie's window showing every model the gateway serves, ranked and scored against modeldial.com's leaderboard — overall, five axes, elapsed time and cost — one row per model with its maker's icon and the gateway's own names under it",
+  "version": "0.5.0",
+  "description": "Modeldial: a page in magpie's window showing every model the gateway serves, ranked and scored against modeldial.com's leaderboards — coding, autonomous execution, writing and anti-hallucination, each with its own axes — one row per model with its maker's icon and the gateway's own names under it",
   "type": "module",
   "main": "index.js",
   "files": [

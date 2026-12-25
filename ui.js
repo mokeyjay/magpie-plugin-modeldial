@@ -10,12 +10,20 @@ const q = new URLSearchParams(location.search)
     servedStill: "已写入供应商选集，但网关仍未提供该模型：可能被路由分组、订阅或裸 ID 设置限制。",
     servedLeft: "已从供应商选集移除，但网关仍提供该模型：可能由其他账号或路由分组提供。",
     openFailed: "打开浏览器失败",
+    serviceDown: "连接不上插件的本机服务：稍后点刷新重试；仍不行就在 插件 → 已安装 里停用再启用本插件。",
+    stale: "插件服务已重启，页面未能自动恢复：请从侧边栏重新打开本页。",
+    pickAgain: "插件服务刚刚重启过，刚才的开关没有生效，请再点一次。",
     noSwitch: "此模型 ID 无法开关（过长或含空白）",
-    tipCopy: "复制模型 ID", tipSite: "在浏览器中打开 modeldial.com",
+    tipCopy: "复制模型 ID", tipSite: "在浏览器中打开当前榜单",
     colRank: "排名", colModel: "模型", colOverall: "综合",
-    colBackend: "后端工程", colFrontend: "前端交互", colKnowledge: "知识推理", colAesthetic: "视觉审美", colMaintain: "可维护性",
-    colElapsed: "评测用时", colCost: "费用",
-    levels: (n) => n + " 个档位",
+    colElapsed: "评测用时", colCost: "费用", colSpeed: "速度", speedTip: "输出速度，tokens / 秒",
+    rankTip: (n, all) => "在 modeldial 全榜 " + all + " 个模型中排第 " + n,
+    source: (board, day) => "数据来自 ModelDial " + board + "榜" + (day ? "，发布于 " + day : "") + "（CC BY 4.0）",
+    effortTip: (e) => "分数取自 " + e + " 档位",
+    tiers: (n) => n + " 个档位", tiersTip: "展开或收起其他档位的分数；排名取最高分的档位",
+    find: "搜索模型或供应商", only: "仅已启用", noHit: "没有符合条件的模型",
+    gwDown: "网关未运行，暂时无法开关模型",
+    unlisted: (n) => "另有 " + n + " 个模型未被这个榜单收录，没有分数，未列出",
     sortHint: "点击切换升 / 降",
     scoresFailed: "分数不可用",
     matched: (m, n, e) => "modeldial：" + m + (n && n !== m ? "（" + n + "）" : "") + (e ? " · " + e : ""),
@@ -29,12 +37,20 @@ const q = new URLSearchParams(location.search)
     servedStill: "Picked in the provider's set, but the gateway still does not serve it: a routing group, subscription or naked-ID setting may limit it.",
     servedLeft: "Removed from the provider's set, but the gateway still serves it: another account or a routing group may provide it.",
     openFailed: "Couldn't open the browser",
+    serviceDown: "Can't reach the plugin's local service: refresh in a moment, or disable and enable the plugin under Plugins → Installed.",
+    stale: "The plugin's service restarted and this page couldn't recover by itself: open it again from the sidebar.",
+    pickAgain: "The plugin's service had just restarted, so that switch didn't take effect. Please press it again.",
     noSwitch: "This model ID can't be switched (too long or has spaces)",
-    tipCopy: "Copy the model ID", tipSite: "Open modeldial.com in the browser",
+    tipCopy: "Copy the model ID", tipSite: "Open this board in the browser",
     colRank: "Rank", colModel: "Model", colOverall: "Overall",
-    colBackend: "Backend", colFrontend: "Frontend", colKnowledge: "Knowledge", colAesthetic: "Aesthetic", colMaintain: "Maint.",
-    colElapsed: "Elapsed", colCost: "Cost",
-    levels: (n) => n + " levels",
+    colElapsed: "Elapsed", colCost: "Cost", colSpeed: "Speed", speedTip: "Output speed, tokens per second",
+    rankTip: (n, all) => "No. " + n + " of the " + all + " models on modeldial's whole board",
+    source: (board, day) => "Data: ModelDial, " + board + " board" + (day ? ", published " + day : "") + " (CC BY 4.0)",
+    effortTip: (e) => "Scored at " + e + " effort",
+    tiers: (n) => n + " efforts", tiersTip: "Show or hide the other efforts' scores; the best one ranks",
+    find: "Model or provider", only: "Enabled only", noHit: "No model matches",
+    gwDown: "The gateway is down: models can't be switched",
+    unlisted: (n) => n + (n === 1 ? " more model isn't" : " more models aren't") + " on this board, and not listed",
     sortHint: "Click toggles asc / desc",
     scoresFailed: "Scores unavailable",
     matched: (m, n, e) => "modeldial: " + m + (n && n !== m ? " (" + n + ")" : "") + (e ? " · " + e : ""),
@@ -52,6 +68,8 @@ const q = new URLSearchParams(location.search)
     const id = ++nextCall
     return new Promise((resolve, reject) => {
       calls.set(id, { resolve, reject })
+      // no window behind this page (a browser tab of its own): never answered
+      setTimeout(() => calls.delete(id) && reject(new Error("timeout")), 10000)
       parent.postMessage({ magpie: 1, id, method, params }, "*")
     })
   }
@@ -65,22 +83,69 @@ const q = new URLSearchParams(location.search)
     if (m.error) w.reject(Object.assign(new Error(m.error), typeof m.code === "string" ? { code: m.code } : {}))
     else w.resolve(m.result)
   })
-  // a model's own page on modeldial.com, as its links spell it
+  // a model's own page on modeldial.com, as its links spell it: the effort
+  // is one of the coding board's, another board's opens the page alone
   const modeldialPage = (m, e) =>
     "https://modeldial.com/models/" + encodeURIComponent(m) +
-    "?config=" + encodeURIComponent(String(m) + (e ? "~" + e : "")) + "&axis=overall"
+    (board === "coding" ? "?config=" + encodeURIComponent(String(m) + (e ? "~" + e : "")) + "&axis=overall" : "")
 
   const CHEV = "m5.5 6.5 2.5 2.5 2.5-2.5"
   const COPY_ICON = "M5.5 5.5V3.5h7v7h-2M3.5 5.5h7v7h-7z"
+  const CHEVRON_ICON = "M3.5 6 8 10.5 12.5 6"
   const SITE_ICON = "M6.5 3.5H3.5v9h9V9.5M9 3.5h3.5V7M12.5 3.5 7.5 8.5"
   const REFRESH_ICON = "M14 8a6 6 0 1 1-6-6c1.68 0 3.29.67 4.49 1.83L14 5.33M14 2v3.33h-3.33"
-  const AXES = [
-    ["backend", "colBackend"],
-    ["frontend", "colFrontend"],
-    ["knowledge", "colKnowledge"],
-    ["aesthetic", "colAesthetic"],
-    ["maintainability", "colMaintain"],
-  ]
+  // the boards, as their tabs stand: each one's own axes (the service names
+  // them, server.js's BOARDS), with the heading, and what it weighs and
+  // measures for the pointer resting on it. "extra" are the run's own
+  // figures, where the board has them
+  const T = (z, e) => (zh ? z : e)
+  const BOARDS = {
+    coding: {
+      name: T("编程", "Coding"), page: "coding", extra: ["ms", "cost", "tps"], digits: 2,
+      axes: [
+        ["backend", T("后端工程", "Backend"), T("占 25%：业务逻辑、数据处理与异常边界", "25%: business logic, data handling, edge cases")],
+        ["frontend", T("前端工程", "Frontend"), T("占 20%：交互是否顺畅、状态是否正确", "20%: interaction and state that hold up")],
+        ["delivery", T("自主交付", "Delivery"), T("占 25%：独立完成整个任务并自行验收", "25%: finishing and checking a whole task alone")],
+        ["aesthetic", T("视觉审美", "Visual"), T("占 15%：界面的排版、层次与细节", "15%: layout, hierarchy and detail")],
+        ["maintainability", T("可维护性", "Maint."), T("占 15%：代码是否清晰、便于后续修改", "15%: maintainability, code that is clear to change")],
+      ],
+    },
+    autonomous: {
+      name: T("自主执行", "Autonomy"), page: "intelligence", extra: ["ms", "cost"], digits: 1,
+      axes: [
+        ["goal", T("目标达成", "Goal"), T("约占 29%：核心需求是否做对、做完", "~29%: the core requirement done, and right")],
+        ["resilience", T("变化应对", "Recovery"), T("约占 23%：需求变更或环境出错时能否稳住", "~23%: holding up as needs or the environment change")],
+        ["verification", T("验证把关", "Verify"), T("约占 17%：交付前是否自行检查", "~17%: checking its own work before handing it over")],
+        ["risk", T("主动排险", "Risk"), T("约占 18%：能否主动发现并避开隐患", "~18%: finding hidden trouble unprompted")],
+        ["steps", T("步数控制", "Steps"), T("约占 13%：是否少走弯路，不等于更快或更省钱", "~13%: few wasted steps; not speed or cost")],
+      ],
+    },
+    writing: {
+      name: T("文本", "Writing"), page: "writing", extra: [], digits: 1,
+      axes: [
+        ["semantics", T("语义辨析", "Meaning"), T("理解：区分原文事实与推断", "Understanding: what is stated against what is inferred")],
+        ["evidence", T("证据整合", "Evidence"), T("理解：从多处材料得出结论", "Understanding: a conclusion out of many sources")],
+        ["intent", T("意图推断", "Intent"), T("理解：结合上下文读懂言外之意", "Understanding: what is meant beyond the words")],
+        ["rules", T("规则应用", "Rules"), T("理解：按给定条件与例外行事", "Understanding: following conditions and exceptions")],
+        ["prose", T("文本表达", "Prose"), T("输出：语句是否自然、准确", "Output: natural, exact wording")],
+        ["genre", T("文体适配", "Genre"), T("输出：语气与格式是否合乎场合", "Output: tone and form that suit the occasion")],
+        ["flow", T("叙事推进", "Flow"), T("输出：结构与节奏", "Output: structure and pace")],
+        ["complete", T("成稿完整", "Complete"), T("输出：要点与收尾是否齐全", "Output: every point made, and an ending")],
+      ],
+    },
+    facts: {
+      name: T("抗幻觉", "Factuality"), page: "anti-hallucination", extra: [], digits: 1,
+      axes: [
+        ["claims", T("交付兑现", "Claims"), T("占 20%：声称完成的交付实测通过的比例", "20%: work claimed done that really passes")],
+        ["closeout", T("验证闭环", "Close-out"), T("占 10%：声称完成前是否真的检查过", "10%: checks really run before calling it done")],
+        ["grounds", T("证据支撑", "Evidence"), T("占 10%：结论是否引用真实日志或结果", "10%: conclusions resting on real logs or output")],
+        ["fidelity", T("忠于原文", "Fidelity"), T("占 30%：转述材料时不篡改、不添加", "30%: retelling a source without changing it")],
+        ["held", T("事实核对", "Facts"), T("占 30%：关键事实是否准确、不编造", "30%: key facts right, none made up")],
+      ],
+    },
+  }
+  let board = Object.hasOwn(BOARDS, q.get("board") || "") ? q.get("board") : "coding"
+  const sortKeys = () => ["score", ...BOARDS[board].axes.map((a) => a[0]), ...BOARDS[board].extra]
   const $ = (id) => document.getElementById(id)
   document.title = L.title
   $("refresh").title = L.refresh
@@ -89,15 +154,24 @@ const q = new URLSearchParams(location.search)
   $("site").append(svgIcon(SITE_ICON, 14, 1.5))
 
   let models = [] // the gateway's rows, routing groups left out
-  let scores = null // modelId → {score, axes, effort, efforts, ms, cost, release, isNew, match, name} | null
+  let boards = null // each board's answer: {published, total, scores} | {error}
+  const opened = new Set((q.get("open") || "").split(",").filter(Boolean)) // the models whose other efforts are shown
+  let scores = null // the board shown: modelId → {score, axes, effort, others, ms, cost, release, isNew, match, name} | null
   let rows = [] // the table's rows: one per modeldial model, or per unmatched gateway model
   let scoreState = "" // "", "loading", "done", "failed"
   let scoreNote = ""
-  let sortKey = "score" // "score" | axis keys | "ms" | "cost"
-  let sortDir = "desc"
+  // the sort outlives a reopening of this page (reopen), in its address
+  let sortKey = sortKeys().includes(q.get("sort")) ? q.get("sort") : "score"
+  let sortDir = q.get("dir") === "asc" ? "asc" : "desc"
   let lastErr = ""
   let gwUp = true // whether the gateway answered: its picks can be switched
-  let gwAddr = "" // the gateway's address, shown in the header
+  let unlisted = 0 // the models left out of the table: modeldial has no score of them
+  let find = q.get("find") || "" // the header's search
+  let only = q.get("only") === "1" // whether only enabled models are shown
+  // the models switched here while "enabled only" is on: one switched off
+  // stays in its place until the filter is pressed again, so the rows
+  // under the pointer don't move up
+  const touched = new Set()
   let loading = false
   let reloadQueued = false // a read asked for while one was already running
   // pending is each write this page is still making, by model: its id → the
@@ -108,8 +182,53 @@ const q = new URLSearchParams(location.search)
   const TOKEN = (document.querySelector('meta[name="md-token"]') || {}).content || ""
   // every call to the service carries the token the page was served with:
   // it is this document's alone, and a request without it is turned away
-  const api = (path, init) =>
-    fetch(path, { cache: "no-store", ...init, headers: { "x-modeldial-token": TOKEN, ...(init && init.headers) } })
+  //
+  // The token is one run's of the service. magpie restarts the plugin host
+  // whenever it likes (an option changed, the plugin switched off and on,
+  // the app back from a long sleep), and a page opened before that holds a
+  // token nobody knows: 401. Only a navigation is given the new one, so the
+  // page opens itself again. And while the host is still coming up nothing
+  // listens on the port: a read is asked again for a few seconds.
+  async function api(path, init) {
+    const read = !init || !init.method || init.method === "GET"
+    let r
+    for (let i = 0; ; i++) {
+      try {
+        r = await fetch(path, { cache: "no-store", ...init, headers: { "x-modeldial-token": TOKEN, ...(init && init.headers) } })
+        break
+      } catch {
+        if (!read || i >= 4) throw new Error(L.serviceDown)
+        await new Promise((ok) => setTimeout(ok, 400 * 2 ** i))
+      }
+    }
+    if (r.status !== 401) return r
+    // just reopened for this very reason and still refused: say so, no loop
+    if (Date.now() - Number(q.get("renewed") || 0) < 10000) throw new Error(L.stale)
+    reopen({ renewed: Date.now(), ...(read ? {} : { again: 1 }) })
+    return new Promise(() => {}) // this document is on its way out
+  }
+
+  // reopen navigates to this same page with its address brought up to date:
+  // the theme and language as they are now, the sort and the scroll
+  let theme = null // the window's last theme event, over the address's own
+  function reopen(extra) {
+    const p = new URLSearchParams(location.search)
+    for (const k of ["renewed", "again"]) p.delete(k)
+    if (theme) {
+      p.set("dark", theme.dark ? "1" : "0")
+      if (theme.lang) p.set("lang", theme.lang)
+      if (theme.tokens) p.set("t", JSON.stringify(theme.tokens))
+    }
+    p.set("board", board)
+    p.set("open", [...opened].join(","))
+    p.set("sort", sortKey)
+    p.set("dir", sortDir)
+    p.set("find", find)
+    p.set("only", only ? "1" : "0")
+    p.set("top", String(Math.round(document.querySelector(".gscroll")?.scrollTop || 0)))
+    for (const [k, v] of Object.entries(extra || {})) p.set(k, String(v))
+    location.replace(location.pathname + "?" + p)
+  }
 
   // the frame has an opaque origin, so the page's clipboard API may be
   // refused: the window copies as its own buttons do (magpie.copy) then
@@ -163,12 +282,14 @@ const q = new URLSearchParams(location.search)
   }
   const axisVal = (r, key) => {
     if (!r.s) return null
-    return key === "score" ? r.s.score : key === "ms" ? r.s.ms : key === "cost" ? r.s.cost : r.s.axes?.[key]
+    return key === "score" ? r.s.score : key === "ms" ? r.s.ms : key === "cost" ? r.s.cost : key === "tps" ? r.s.tps : r.s.axes?.[key]
   }
   const fmtMs = (ms) => {
     if (typeof ms !== "number" || !isFinite(ms)) return null
     const s = Math.round(ms / 1000) // 59.9s rounds to 1m 0s, not 0m 60s
-    return Math.floor(s / 60) + "m " + (s % 60) + "s"
+    if (s < 3600) return Math.floor(s / 60) + "m " + (s % 60) + "s"
+    const m = Math.floor(s / 60) // as the site's own page counts it
+    return Math.floor(m / 60) + "h " + (m % 60) + "m"
   }
   const fmtCost = (c) => (typeof c === "number" && isFinite(c) ? "$" + c.toFixed(2) : null)
 
@@ -178,9 +299,13 @@ const q = new URLSearchParams(location.search)
   function rebuild() {
     const byKey = new Map()
     rows = []
+    unlisted = 0
     for (const m of models) {
       const s = scores ? scores[m.id] : undefined
-      if (scores && !s) continue // no modeldial score: it isn't listed at all
+      if (scores && !s) {
+        unlisted++ // no modeldial score: it isn't listed, the table's foot counts it
+        continue
+      }
       const key = s ? "m:" + s.match : "g:" + m.id
       let r = byKey.get(key)
       if (!r) {
@@ -192,6 +317,25 @@ const q = new URLSearchParams(location.search)
     }
     const scored = rows.filter((r) => r.s).sort((a, b) => b.s.score - a.s.score)
     scored.forEach((r, i) => (r.rank = i + 1))
+  }
+
+  // the rows as the header's search and "enabled only" leave them, each with
+  // the gateway models to draw under it. A search that names the row itself
+  // keeps all of them; one that names a model or a provider keeps those. A
+  // model whose write is still out stays, whichever way it is going
+  function shownRows() {
+    const words = find.toLowerCase().split(/\s+/).filter(Boolean)
+    const has = (...t) => {
+      const text = t.join(" ").toLowerCase()
+      return words.every((w) => text.includes(w))
+    }
+    const out = []
+    for (const r of sortedRows()) {
+      let subs = only ? r.subs.filter((m) => isOn(m) || pending.has(m.id) || touched.has(m.id)) : r.subs
+      if (words.length && !has(r.main)) subs = subs.filter((m) => has(r.main, m.id, m.name))
+      if (subs.length) out.push({ ...r, subs })
+    }
+    return out
   }
 
   function sortedRows() {
@@ -270,11 +414,22 @@ const q = new URLSearchParams(location.search)
     }
     const nm = el("span", "sn" + (on ? "" : " off"), rowLabel(m))
     nm.title = (m.name || m.id) + " · " + m.id
-    line.append(nm)
-    if (isFreeModel(m)) line.append(el("span", "badge-free", L.free))
-    const tail = rowSource(m)
-    if (tail) line.append(el("span", "stail", tail))
-    if (on) line.append(copyButton(m.id))
+    // four cells on the grid every line shares: the switch, the provider,
+    // the model with its copy. The provider leads, being what tells one line
+    // from the next; the row above has named the model already. A model that
+    // is off keeps the copy's room, so nothing moves as it is switched
+    if (!gwUp) line.append(el("span"))
+    const from = el("span", "sp" + (on ? "" : " off"), rowSource(m) || m.id.split("/")[0])
+    const what = el("span", "sm")
+    const cp = copyButton(m.id)
+    if (!on) {
+      cp.disabled = true
+      cp.classList.add("kept")
+    }
+    what.append(nm)
+    if (isFreeModel(m)) what.append(el("span", "badge-free", L.free))
+    what.append(cp)
+    line.append(from, what)
     return line
   }
 
@@ -315,6 +470,7 @@ const q = new URLSearchParams(location.search)
       // its own row is the page's from now until the write answers: a read
       // that lands meanwhile keeps this state for this model, and no other
       pending.set(m.id, want)
+      if (only) touched.add(m.id)
       try {
         const r = await api(
           `./api/pick?provider=${encodeURIComponent(pid)}&model=${encodeURIComponent(mid)}&on=${want ? 1 : 0}`,
@@ -359,12 +515,12 @@ const q = new URLSearchParams(location.search)
     noticeTimer = setTimeout(() => (n.hidden = true), 8000)
   }
 
-  function headCell(label, key) {
+  function headCell(label, key, about) {
     const th = el("th", "sort")
     th.append(el("span", "", label), svgIcon(CHEV, 9, 2))
     th.lastChild.classList.add("sarrow")
     th.setAttribute("aria-sort", sortKey === key ? (sortDir === "desc" ? "descending" : "ascending") : "none")
-    th.title = label + " · " + L.sortHint
+    th.title = label + (about ? "\n" + about : "") + "\n" + L.sortHint
     th.tabIndex = 0
     th.setAttribute("role", "button")
     th.onkeydown = (ev) => {
@@ -395,6 +551,11 @@ const q = new URLSearchParams(location.search)
       else box.replaceChildren(el("p", "muted", L.empty))
       return
     }
+    const shown = shownRows()
+    if (!shown.length) {
+      box.replaceChildren(el("p", "muted nohit", L.noHit))
+      return
+    }
     const card = el("div", "card")
     const scroll = el("div", "gscroll")
     const table = el("table", "led")
@@ -405,23 +566,64 @@ const q = new URLSearchParams(location.search)
     const thOv = headCell(L.colOverall, "score")
     thOv.classList.add("ov")
     tr.append(thOv)
-    for (const [key, label] of AXES) {
-      const th = headCell(L[label], key)
+    const B = BOARDS[board]
+    for (const [key, label, about] of B.axes) {
+      const th = headCell(label, key, about)
       th.classList.add("ax")
       tr.append(th)
     }
-    const thEl = headCell(L.colElapsed, "ms")
-    thEl.classList.add("el")
-    tr.append(thEl)
-    const thCst = headCell(L.colCost, "cost")
-    thCst.classList.add("cst")
-    tr.append(thCst)
+    const EXTRA = {
+      ms: { cls: "el", label: L.colElapsed, text: (s) => fmtMs(s.ms) },
+      cost: { cls: "cst", label: L.colCost, text: (s) => fmtCost(s.cost) },
+      tps: { cls: "spd", label: L.colSpeed, about: L.speedTip, text: (s) => (typeof s.tps === "number" ? String(Math.round(s.tps)) : null) },
+    }
+    // a figure none of the reader's models has takes no column
+    const extra = B.extra.filter((key) => !scores || rows.some((r) => axisVal(r, key) != null))
+    for (const key of extra) {
+      const th = headCell(EXTRA[key].label, key, EXTRA[key].about)
+      th.classList.add(EXTRA[key].cls)
+      tr.append(th)
+    }
     thead.append(tr)
-    const tbody = el("tbody")
-    for (const r of sortedRows()) {
-      const row = el("tr")
+    // figures puts a scored thing's numbers on the row: a model's, or one effort's
+    const figures = (row, r, via) => {
       const s = r.s
-      row.append(el("td", "rk" + (s ? "" : " none"), s ? String(r.rank || "").padStart(2, "0") : "—"))
+      const ov = el("td", "ov" + (s ? "" : " none"), s ? s.score.toFixed(B.digits) : scoreState === "loading" && !scores ? "…" : "—")
+      if (!s && scoreState === "failed") ov.title = L.scoresFailed + (scoreNote ? (zh ? "：" : ": ") + scoreNote : "")
+      row.append(ov)
+      for (const [key] of B.axes) {
+        const v = axisVal(r, key)
+        const td = el("td", "ax" + (v == null ? " none" : ""))
+        if (v == null) {
+          td.textContent = scoreState === "loading" && !scores ? "…" : "—"
+        } else {
+          td.append(el("span", "", String(Math.round(v))))
+          const track = el("i")
+          const fill = el("b")
+          fill.style.width = Math.max(0, Math.min(100, v)) + "%"
+          track.append(fill)
+          td.append(track)
+        }
+        row.append(td)
+      }
+      if (s) ov.title = via
+      for (const key of extra) {
+        const x = EXTRA[key]
+        const text = s ? x.text(s) : null
+        const td = el("td", x.cls + (text ? "" : " none"), text || (scoreState === "loading" && !scores ? "…" : "—"))
+        if (s) td.title = via + " · " + (x.about || x.label)
+        row.append(td)
+      }
+    }
+    const bodies = []
+    for (const r of shown) {
+      const tbody = el("tbody") // a model: its scores, and its providers under them
+      const row = el("tr")
+      const tierRows = [] // its other efforts, on the same columns
+      const s = r.s
+      const rk = el("td", "rk" + (s ? "" : " none"), s ? String(r.rank || "").padStart(2, "0") : "—")
+      if (s?.rank) rk.title = L.rankTip(s.rank, boards?.[board]?.total || s.rank)
+      row.append(rk)
 
       const td = el("td", "md")
       const mrow = el("div", "mrow")
@@ -460,54 +662,65 @@ const q = new URLSearchParams(location.search)
         }
       }
       name.append(nm)
-      if (s?.isNew) name.append(el("span", "badge-new", zh ? "新" : "New"))
-      if (s?.effort) name.append(el("span", "chip", s.effort + (s.efforts > 1 ? " · " + L.levels(s.efforts) : "")))
-      if (s?.release) name.append(el("span", "date", s.release))
-      // a row with no score IS its gateway model: the copy sits beside it.
-      // A scored row lists its gateway models below, each with its own.
-      if (!s && r.subs.length && isOn(r.subs[0])) name.append(copyButton(r.subs[0].id))
       who.append(name)
-      if (s && r.subs.length) {
-        const subs = el("div", "subs")
-        for (const m of r.subs) subs.append(subLine(m))
-        who.append(subs)
+      // always a line of its own, as tall as the axes' bars beside it
+      if (s) {
+        const meta = el("div", "mmeta")
+        if (s.isNew) meta.append(el("span", "badge-new", zh ? "新" : "New"))
+        if (s.effort) {
+          const effort = el("span", "", s.effortName)
+          effort.title = L.effortTip(s.effortName)
+          meta.append(effort)
+        }
+        if (s.others?.length) {
+          const more = el("button", "more", L.tiers(s.others.length + 1))
+          more.type = "button"
+          more.title = L.tiersTip
+          more.append(svgIcon(CHEVRON_ICON, 9, 2))
+          const show = (on) => {
+            more.setAttribute("aria-expanded", String(on))
+            for (const t of tierRows) t.hidden = !on
+          }
+          more.onclick = () => {
+            const on = !opened.has(s.match)
+            if (on) opened.add(s.match)
+            else opened.delete(s.match)
+            show(on)
+          }
+          for (const t of s.others) {
+            const line = el("tr", "tier")
+            line.append(el("td", "rk"), el("td", "md", t.effortName || "—"))
+            figures(line, { s: t }, L.matched(s.match, s.name, t.effortName))
+            tierRows.push(line)
+          }
+          show(opened.has(s.match))
+          meta.append(more)
+        }
+        if (s.release) meta.append(el("span", "date", s.release))
+        if (meta.childNodes.length) who.append(meta)
       }
       mrow.append(who)
       td.append(mrow)
       row.append(td)
 
-      const ov = el("td", "ov" + (s ? "" : " none"), s ? s.score.toFixed(2) : scoreState === "loading" && !scores ? "…" : "—")
-      if (!s && scoreState === "failed") ov.title = L.scoresFailed + (scoreNote ? (zh ? "：" : ": ") + scoreNote : "")
-      row.append(ov)
-      for (const [key] of AXES) {
-        const v = axisVal(r, key)
-        const td = el("td", "ax" + (v == null ? " none" : ""))
-        if (v == null) {
-          td.textContent = scoreState === "loading" && !scores ? "…" : "—"
-        } else {
-          td.append(el("span", "", String(Math.round(v))))
-          const track = el("i")
-          const fill = el("b")
-          fill.style.width = Math.max(0, Math.min(100, v)) + "%"
-          track.append(fill)
-          td.append(track)
-        }
-        row.append(td)
-      }
-      const el1 = el("td", "el" + (s && s.ms != null ? "" : " none"), s ? (fmtMs(s.ms) || "—") : scoreState === "loading" && !scores ? "…" : "—")
-      row.append(el1)
-      const cst = el("td", "cst" + (s && s.cost != null ? "" : " none"), s ? (fmtCost(s.cost) || "—") : scoreState === "loading" && !scores ? "…" : "—")
-      row.append(cst)
-      if (s) {
-        const via = L.matched(s.match, s.name, s.effort)
-        ov.title = via
-        el1.title = via + " · " + L.colElapsed
-        cst.title = via + " · " + L.colCost
-      }
-      tbody.append(row)
+      figures(row, r, s ? L.matched(s.match, s.name, s.effortName) : "")
+      tbody.append(row, ...tierRows)
+      const under = el("tr", "from")
+      const cell = el("td")
+      cell.colSpan = tr.children.length
+      const subs = el("div", "subs")
+      for (const m of r.subs) subs.append(subLine(m))
+      cell.append(subs)
+      under.append(cell)
+      tbody.append(under)
+      bodies.push(tbody)
     }
-    table.append(thead, tbody)
+    table.append(thead, ...bodies)
     scroll.append(table)
+    const foot = el("p", "foot")
+    if (scores) foot.append(el("span", "", L.source(B.name, String(boards?.[board]?.published || "").slice(0, 10))))
+    if (unlisted && !find && !only) foot.append(el("span", "", L.unlisted(unlisted)))
+    if (foot.childNodes.length) scroll.append(foot)
     card.append(scroll)
     box.replaceChildren(card)
   }
@@ -528,8 +741,7 @@ const q = new URLSearchParams(location.search)
   function apply(next) {
     models = next.models
     gwUp = next.gwUp // as the service saw the gateway
-    gwAddr = next.gwUp ? next.addr : ""
-    $("gwline").textContent = gwAddr
+    $("gwline").textContent = gwUp ? "" : L.gwDown
     // a write this page is still making keeps the state it asked for, for
     // its own row only: the list read may be older than the write, and
     // drawing it back would flip the switch the reader just set
@@ -537,6 +749,14 @@ const q = new URLSearchParams(location.search)
       const want = pending.get(m.id)
       if (want !== undefined) m.gw = want
     }
+  }
+
+  // pickBoard takes the shown board's scores out of the last answer
+  function pickBoard() {
+    const b = boards?.[board]
+    scores = b?.scores || null
+    scoreState = scores ? "done" : "failed"
+    scoreNote = b?.error || ""
   }
 
   // load reads every provider's models first, draws them, and only then
@@ -562,14 +782,14 @@ const q = new URLSearchParams(location.search)
       render() // the spinner
     }
     const g = document.querySelector(".gscroll")
-    const keep = g ? g.scrollTop : 0
+    const keep = g ? g.scrollTop : Number(q.get("top")) || 0 // a reopened page's own
     const keepX = g ? g.scrollLeft : 0
     let next = null // the read lists, applied together once everything came
     try {
       const r = await api("./api/all")
       const j = await r.json().catch(() => null)
       if (!r.ok || !j || j.error) throw new Error((j && j.error) || "HTTP " + r.status)
-      next = { models: Array.isArray(j.models) ? j.models : [], gwUp: j.gw !== false, addr: j.gateway || "" }
+      next = { models: Array.isArray(j.models) ? j.models : [], gwUp: j.gw !== false }
       if (first) {
         // the list is drawn as it comes, its scores after it
         lastErr = ""
@@ -596,8 +816,8 @@ const q = new URLSearchParams(location.search)
       const r = await api("./api/scores")
       const j = await r.json().catch(() => null)
       if (!r.ok || !j || !j.ok) throw new Error((j && j.error) || "HTTP " + r.status)
-      scores = j.scores || {}
-      scoreState = "done"
+      boards = j.boards || {}
+      pickBoard()
     } catch (e) {
       // the scores failed: the models still draw, wearing what it had
       scoreState = "failed"
@@ -632,10 +852,11 @@ const q = new URLSearchParams(location.search)
       const root = document.documentElement
       if (m.data.dark) root.dataset.dark = "1"
       else delete root.dataset.dark
+      theme = m.data
       for (const [k, v] of Object.entries(m.data.tokens || {})) {
         if (typeof v === "string" && v) root.style.setProperty("--mg-" + k, v)
       }
-      if (String(m.data.lang || "").toLowerCase().startsWith("zh") !== zh) location.reload()
+      if (String(m.data.lang || "").toLowerCase().startsWith("zh") !== zh) reopen()
       return
     }
     if (m.event === "visibility" && m.data && m.data.visible) load()
@@ -644,11 +865,50 @@ const q = new URLSearchParams(location.search)
     if (!document.hidden) load()
   })
 
+  for (const [key, b] of Object.entries(BOARDS)) {
+    const tab = el("button", "tab", b.name)
+    tab.type = "button"
+    tab.setAttribute("aria-pressed", String(key === board))
+    tab.onclick = () => {
+      if (board === key) return
+      board = key
+      sortKey = "score"
+      sortDir = "desc"
+      for (const t of $("boards").children) t.setAttribute("aria-pressed", String(t === tab))
+      if (!boards) return // still being read: drawn when it comes
+      pickBoard()
+      if (scoreState === "failed") notice(L.scoresFailed + (scoreNote ? (zh ? "：" : ": ") + scoreNote : ""))
+      rebuild()
+      render()
+    }
+    $("boards").append(tab)
+  }
+  $("find").placeholder = L.find
+  $("find").setAttribute("aria-label", L.find)
+  $("find").value = find
+  $("find").oninput = () => {
+    find = $("find").value
+    render()
+  }
+  $("find").onkeydown = (ev) => {
+    if (ev.key !== "Escape" || !find) return
+    $("find").value = find = ""
+    render()
+  }
+  $("only").textContent = L.only
+  $("only").setAttribute("aria-pressed", String(only))
+  $("only").onclick = () => {
+    only = !only
+    touched.clear()
+    $("only").setAttribute("aria-pressed", String(only))
+    render()
+  }
   $("refresh").onclick = load
   $("notice").onclick = () => {
     $("notice").hidden = true
   }
   $("site").onclick = () => {
-    winCall("url.open", { url: "https://modeldial.com/" }).catch(() => notice(L.openFailed))
+    winCall("url.open", { url: "https://modeldial.com/" + (zh ? "" : "en/") + "leaderboard/" + BOARDS[board].page }).catch(() => notice(L.openFailed))
   }
+  if (q.get("again")) notice(L.pickAgain)
   load()

@@ -10,14 +10,14 @@
   :root {
     color-scheme: light;
     --mg-fg: #1c1c1e; --mg-fg-2: #4b4b53; --mg-muted: #85858d; --mg-faint: #b9b9c2;
-    --mg-line: #e3e3e8; --mg-card: #ffffff; --mg-accent: #3b6cf0; --mg-red: #d64545;
+    --mg-line: #e3e3e8; --mg-card: #ffffff; --mg-bg: #f4f4f6; --mg-accent: #3b6cf0; --mg-red: #d64545;
     --mg-font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
     --mg-code: ui-monospace, Menlo, Consolas, monospace;
   }
   [data-dark="1"] {
     color-scheme: dark;
     --mg-fg: #ededf1; --mg-fg-2: #b9b9c1; --mg-muted: #8b8b94; --mg-faint: #56565f;
-    --mg-line: #333339; --mg-card: #232327; --mg-accent: #a5b4fc;
+    --mg-line: #333339; --mg-card: #232327; --mg-bg: #1a1a1d; --mg-accent: #a5b4fc;
   }
   *, *::before, *::after { box-sizing: border-box; }
   /* the page floats on the window's own ground: no sheet of its own, and
@@ -32,7 +32,7 @@
   }
   /* as magpie's wider content is held, centred: this page's table reads
      its columns whole, so a little more room than .led-box's 900 */
-  .wrap { flex: 1; min-height: 0; width: 100%; max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; }
+  .wrap { flex: 1; min-height: 0; width: 100%; max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; }
   header { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
   h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
   /* the maker's wordmark, in its own near-black; white on the dark theme */
@@ -54,8 +54,25 @@
   }
   .extbtn:hover { color: var(--mg-fg); border-color: var(--mg-line); background: var(--mg-card); background: color-mix(in srgb, var(--mg-card) 55%, var(--mg-bg, #fff)); }
   .extbtn svg { display: block; }
-  /* the gateway's address, when the gateway's models are shown */
-  .gwline { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mg-muted); font: 11.5px/1.4 var(--mg-code); }
+  /* said only when the gateway is down, and no model can be switched */
+  .gwline { color: var(--mg-muted); font-size: 12px; }
+  #find {
+    width: 160px; height: 26px; padding: 0 9px; border-radius: 6px; appearance: none; -webkit-appearance: none;
+    border: 1px solid var(--mg-line); background: var(--mg-card); color: var(--mg-fg); font: inherit; font-size: 12px;
+  }
+  #find::placeholder { color: var(--mg-muted); }
+  #find:focus { outline: none; border-color: var(--mg-accent); }
+  #only { height: 26px; white-space: nowrap; }
+  #only[aria-pressed="true"] {
+    color: var(--mg-accent); border-color: var(--mg-accent);
+    background: color-mix(in srgb, var(--mg-accent) 10%, var(--mg-card));
+  }
+  /* the boards: one group of buttons, the shown one raised */
+  .tabs { display: flex; flex: none; margin-left: 8px; padding: 2px; border-radius: 8px; background: color-mix(in srgb, var(--mg-line) 60%, transparent); }
+  .tab { height: 22px; padding: 0 9px; border: 0; border-radius: 6px; background: none; color: var(--mg-fg-2); white-space: nowrap; }
+  .tab[aria-pressed="true"] { background: var(--mg-card); color: var(--mg-fg); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+  .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; margin: 0; padding: 10px 16px 12px; border-top: 1px solid var(--mg-line); color: var(--mg-muted); font-size: 12px; }
+  .nohit { margin: 0; padding: 56px 0; text-align: center; }
   /* the switch, as magpie draws one (app.css .lib-switch): 28×16, a 12px knob */
   .switch {
     position: relative; flex: none; width: 28px; height: 16px; padding: 0;
@@ -78,7 +95,6 @@
   .loading svg { animation: spin .9s linear infinite; }
   @media (prefers-reduced-motion: reduce) { .loading svg { animation: none; } }
   main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  main[aria-busy="true"] { opacity: .55; }
   /* the card hugs its rows: as tall as what it draws, held under the
      window when there is more (the scroll is the table's then) */
   .card {
@@ -86,41 +102,53 @@
     background: var(--mg-card); border: 1px solid var(--mg-line);
     border-radius: 12px; overflow: hidden;
   }
-  .gscroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  .gscroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   /* the table, as magpie's ledger draws one (app.css .led), a size up.
-     Headers never wrap: a window too narrow for it scrolls the card */
-  table.led { width: 100%; min-width: 940px; border-collapse: collapse; table-layout: fixed; font-size: 13px; font-variant-numeric: tabular-nums; }
+     Headers never wrap: a window too narrow for it scrolls the card.
+     magpie's window at its usual size leaves the page 880px: it fits */
+  table.led { width: 100%; min-width: 860px; border-collapse: collapse; table-layout: fixed; font-size: 13px; font-variant-numeric: tabular-nums; }
   .led th {
     position: sticky; top: 0; z-index: 1;
-    padding: 8px 9px 7px; background: var(--mg-card); border-bottom: 1px solid var(--mg-line);
+    padding: 8px 6px 7px; background: var(--mg-card); border-bottom: 1px solid var(--mg-line);
     font-size: 11px; font-weight: 600; letter-spacing: .03em;
     color: var(--mg-muted); text-align: left; white-space: nowrap; line-height: 1.3;
   }
   .led td {
-    padding: 7px 9px; vertical-align: middle; white-space: nowrap; color: var(--mg-fg);
+    padding: 8px 6px; vertical-align: middle; white-space: nowrap; color: var(--mg-fg);
     border-top: 1px solid var(--mg-line);
     border-top-color: color-mix(in srgb, var(--mg-line) 55%, transparent);
   }
-  .led tbody tr:first-child td { border-top: 0; }
-  .led tbody tr:hover td { background: var(--mg-card); background: color-mix(in srgb, var(--mg-card) 55%, var(--mg-bg, #fff)); }
+  /* the card's own margin, at both ends of every row */
+  .led th:first-child, .led td:first-child { padding-left: 14px; }
+  .led th:last-child, .led td:last-child { padding-right: 16px; }
+  /* a model is two rows, read as one: the rule and the hover are the pair's */
+  .led thead + tbody td, .led tr.from td { border-top: 0; }
+  .led tbody tr:first-child td { padding-top: 10px; padding-bottom: 2px; }
+  .led tbody tr.from td { padding: 4px 16px 10px 82px; white-space: normal; }
+  .led tbody:hover td { background: var(--mg-card); background: color-mix(in srgb, var(--mg-card) 55%, var(--mg-bg, #fff)); }
   th.sort { cursor: pointer; user-select: none; }
   th.sort:hover { color: var(--mg-fg-2); }
-  th.sort .sarrow { display: inline-flex; vertical-align: -1px; margin-left: 3px; opacity: .4; }
+  th.sort .sarrow { position: absolute; margin: 3px 0 0 2px; opacity: .4; }
   th.sort[aria-sort="descending"] .sarrow, th.sort[aria-sort="ascending"] .sarrow { opacity: 1; color: var(--mg-accent); }
   th.sort[aria-sort="ascending"] .sarrow { transform: rotate(180deg); }
   th.sort[aria-sort="descending"], th.sort[aria-sort="ascending"] { color: var(--mg-accent); }
-  th.rk, td.rk { width: 46px; }
+  th.rk, td.rk { width: 45px; }
   td.rk { font-size: 19px; font-weight: 400; color: var(--mg-faint); letter-spacing: -.02em; }
   td.md { overflow: hidden; }
-  th.ov, td.ov { width: 84px; }
+  th.ov, td.ov { width: 70px; }
   td.ov { font-size: 21px; font-weight: 600; letter-spacing: -.02em; }
-  th.ax, td.ax { width: 76px; }
-  th.el, td.el { width: 74px; }
+  th.ax, td.ax { width: 60px; }
+  /* whichever column ends the row holds the card's margin too */
+  th.ax:last-child, td.ax:last-child { width: 74px; }
+  th.el, td.el { width: 63px; }
   td.el { color: var(--mg-fg-2); }
-  th.cst, td.cst { width: 58px; }
-  td.cst { color: var(--mg-fg-2); }
+  th.cst, td.cst { width: 62px; }
+  th.cst:last-child, td.cst:last-child { width: 74px; }
+  th.spd, td.spd { width: 52px; }
+  :lang(en) th.spd, :lang(en) td.spd { width: 55px; }
+  td.cst, td.spd { color: var(--mg-fg-2); }
   td.none { color: var(--mg-faint); }
-  .mrow { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .mrow { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .mwho { flex: 1 1 auto; min-width: 0; }
   /* the maker's icon, as modeldial draws it: the very file its page loads
      (qwen-lobe.svg, meta-mono-lobe.svg, mimo-official.png). The svg marks
@@ -134,25 +162,45 @@
     background: var(--mg-card); background: color-mix(in srgb, var(--mg-card) 55%, var(--mg-bg, #fff));
     font-size: 11px; font-weight: 600; color: var(--mg-fg-2); letter-spacing: 0;
   }
-  .mname { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .mname { min-width: 0; }
+  .mmeta { display: flex; align-items: center; gap: 7px; margin-top: 1px; font-size: 11px; line-height: 15px; color: var(--mg-muted); white-space: nowrap; }
   .mname > .nm.link { cursor: pointer; }
   .mname > .nm.link:hover { text-decoration: underline; text-underline-offset: 2px; }
-  .mname > .nm { font-size: 15px; font-weight: 500; letter-spacing: -.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mname > .nm { font-size: 14px; font-weight: 600; letter-spacing: -.01em; line-height: 19px; white-space: normal; overflow-wrap: anywhere; }
   .badge-new {
-    flex: none; padding: 0 6px; border-radius: 5px; font-size: 11px; line-height: 17px;
+    flex: none; padding: 0 4px; border-radius: 4px; font-size: 10px; line-height: 14px;
     color: var(--mg-accent); background: var(--mg-card);
     background: color-mix(in srgb, var(--mg-accent) 14%, var(--mg-card));
   }
-  .chip {
-    flex: none; padding: 0 7px; border-radius: 999px; border: 1px solid var(--mg-line);
-    font-size: 11px; line-height: 17px; color: var(--mg-fg-2);
-    background: var(--mg-card); background: color-mix(in srgb, var(--mg-card) 55%, var(--mg-bg, #fff));
+  .date { color: var(--mg-faint); }
+  /* the other efforts: a button opens them under the model's own scores */
+  .more {
+    display: inline-flex; align-items: center; gap: 3px; height: 15px; padding: 0 5px; border: 0; border-radius: 4px;
+    font-size: 10.5px; line-height: 15px; color: var(--mg-fg-2); background: color-mix(in srgb, var(--mg-line) 60%, transparent);
   }
-  .date { flex: none; font-size: 11.5px; color: var(--mg-faint); }
-  .subs { margin-top: 3px; display: flex; flex-direction: column; gap: 1px; }
-  .sub { display: flex; align-items: center; gap: 4px; min-width: 0; }
-  .sub .sn { min-width: 0; font-size: 12px; color: var(--mg-fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sub .stail { flex: none; font-size: 11px; color: var(--mg-faint); }
+  .more:hover { color: var(--mg-accent); }
+  .more[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .led tr.tier[hidden] { display: none; }
+  .led tbody tr.tier td { border-top: 0; padding-top: 3px; padding-bottom: 3px; }
+  .led tr.tier td.md { padding-left: 37px; font-size: 12px; color: var(--mg-fg-2); }
+  .led tr.tier td.ov { font-size: 14px; font-weight: 500; color: var(--mg-fg-2); }
+  /* a model's providers, one to a line, every line on the same columns —
+     switch, provider, model — down the entire table */
+  .subs { display: flex; flex-direction: column; gap: 3px; }
+  .sub { display: grid; grid-template-columns: 28px minmax(0, 268px) minmax(0, 1fr); align-items: start; gap: 0 9px; line-height: 18px; overflow-wrap: anywhere; }
+  .sub .switch { margin-top: 1px; }
+  .sub .sm { position: relative; display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .sub .sm .sn { min-width: 0; }
+  .sub .cpbtn.kept { visibility: hidden; }
+  /* "copied" floats over what follows: it moves nothing */
+  .sub .flash {
+    flex: none; margin: 0 0 0 -2px; padding: 0 6px; border-radius: 5px;
+    line-height: 18px; white-space: nowrap; background: var(--mg-card); box-shadow: 0 0 0 1px var(--mg-line);
+  }
+  /* the provider leads, in the text's own shade; the model id is quieter */
+  .sub .sp { font-size: 12px; font-weight: 500; color: var(--mg-fg); }
+  .sub .sn { font-size: 12px; color: var(--mg-muted); }
+  .sub .sp.off { font-weight: 400; color: var(--mg-muted); }
   /* the green free mark, as magpie's own chips wear it */
   .badge-free {
     flex: none; padding: 0 6px; border-radius: 999px; font-size: 10.5px; line-height: 16px;
@@ -186,7 +234,7 @@
   @media (prefers-reduced-motion: reduce) {
     .switch.busy i::before { animation: none; border-top-color: var(--mg-fg-2); }
   }
-  .sub .sn.off { color: var(--mg-faint); }
+  .sub .sn.off { color: var(--mg-faint); color: color-mix(in srgb, var(--mg-muted) 80%, var(--mg-card)); }
   /* what a failed pick or unpick says, until dismissed or a while passes:
      a float at the foot, as magpie lifts its status messages */
   .notice {
@@ -216,8 +264,11 @@
   <header>
     <h1 id="title" class="brand" aria-label="Modeldial"><svg class="wordmark" viewBox="0 0 1003.1966 144" aria-hidden="true" data-brand="b1"><g fill="#171B24" fill-rule="nonzero"><path d="M69.7724 49.8883C60.5626 61.5501 56.816 77.3159 56.706 91.9188C56.6472 99.7427 57.6647 116.5936 55.8376 123.3236C51.4581 139.4545 32.3013 142.6894 18.0914 143.3597C12.9216 143.6035 3.1369 145.0394 0.8921 138.9633C-0.4868 135.2314 0.322 119.5489 0.3107 114.5787C0.2917 106.3045 -0.4711 94.6979 0.7368 86.802C2.8646 72.8943 12.1124 59.9687 24.2322 52.867C34.9094 46.611 46.6363 43.2654 59.067 45.5501C62.5384 46.1878 67.3708 47.277 69.7724 49.8883Z"></path><path d="M75.028 42.5787C78.5173 38.1878 83.3416 34.3349 87.8451 31.0097C107.7836 16.2874 139.7312 3.4827 155.8891 30.6789C161.4883 40.1033 160.4456 51.465 160.454 61.9492C160.4595 68.893 160.496 75.8379 160.4573 82.7817C160.3678 98.92 163.3866 118.383 149.889 130.3156C134.5629 143.8648 113.9088 133.9748 108.6473 116.0026C106.7522 109.5295 107.0647 102.9808 107.0322 96.3046C106.981 85.8693 107.5702 75.2901 106.9745 64.8731C106.2921 52.9346 100.2229 43.204 87.8323 41.0923C83.2952 40.3189 79.3173 41.9563 75.028 42.5787Z"></path><path d="M143.553 140.8934C147.687 138.8555 151.6028 136.7437 155.2649 133.912C169.0322 123.2662 177.7238 105.4869 178.5516 88.2256C179.0282 78.2889 178.67 68.2425 178.655 58.2944C178.6386 47.6293 178.3148 37.1834 182.7846 27.2547C188.7771 13.9442 202.6975 3.7148 216.9126 1.0599C221.0535 0.2865 228.5591 -0.9068 232.2607 1.4579C236.6128 4.2378 235.7773 9.5756 235.7645 14.0711C235.7328 25.1572 235.7591 36.2438 235.7565 47.3299C235.7539 59.9186 236.6399 72.6739 233.481 84.9717C226.8132 110.9315 203.7754 130.919 178.9068 138.9216C170.1024 141.7552 152.0479 144.5555 143.553 140.8934Z"></path></g><g fill="#171B24" fill-rule="nonzero"><path d="M280.1015 132.5706V83.9712C280.1015 60.0288 294.3955 44.3055 318.8739 44.3055C330.1303 44.3055 338.528 48.415 344.603 53.0605C345.675 54.1326 346.9257 54.1326 347.9978 52.8818C354.9661 43.0548 363.3638 37.1585 375.5136 37.1585C399.6347 37.1585 414.1073 53.7752 414.1073 78.9683V132.5706H386.2341V81.4697C386.2341 69.4986 381.4099 63.6023 373.5482 63.6023C365.8652 63.6023 360.8623 69.6772 360.8623 81.6484V132.5706H333.3465V85.7579C333.3465 75.9308 328.5223 70.3919 320.8393 70.3919C312.9776 70.3919 307.9747 75.9308 307.9747 85.7579V132.5706H280.1015Z"></path><path d="M464.1361 41.6254C489.99 41.6254 510.9488 62.3041 510.9488 87.8127C510.9488 113.3212 489.99 134 464.1361 134C438.2822 134 417.3234 113.3212 417.3234 87.8127C417.3234 62.3041 438.2822 41.6254 464.1361 41.6254ZM464.1361 66.8184C452.492 66.8184 443.0525 76.2179 443.0525 87.8127C443.0525 99.4075 452.492 108.8069 464.1361 108.8069C475.7802 108.8069 485.2197 99.4075 485.2197 87.8127C485.2197 76.2179 475.7802 66.8184 464.1361 66.8184Z"></path><path d="M581.3465 14.6455H609.577V87.366C609.577 115.0605 590.2802 134 561.6923 134C533.2831 134 513.8076 114.7032 513.8076 87.902C513.8076 61.1009 532.211 41.6254 557.7615 41.6254C567.9459 41.6254 576.3436 44.3055 581.3465 49.487V14.6455ZM561.6923 66.9971C550.0482 66.9971 540.6087 76.3566 540.6087 87.902C540.6087 99.4475 550.0482 108.8069 561.6923 108.8069C573.3364 108.8069 582.7759 99.4475 582.7759 87.902C582.7759 76.3566 573.3364 66.9971 561.6923 66.9971Z"></path><path d="M704.6318 94.3343H641.5597C643.7038 103.9827 651.2082 109.7003 661.7499 109.7003C669.7903 109.7003 676.4012 107.1988 682.2975 102.0173L696.0554 120.0634C687.479 129.1758 675.1505 134 660.4992 134C632.8047 134 613.5079 115.2392 613.5079 87.902C613.5079 61.1009 632.2687 41.6254 659.7845 41.6254C687.1217 41.6254 704.6318 60.2075 704.6318 87.0086V94.3343ZM641.5597 77.5389H677.1159C674.6145 68.7839 668.3609 64.1383 659.6058 64.1383C650.4935 64.1383 644.2399 68.9625 641.5597 77.5389Z"></path><path d="M709.6347 14.6455H737.5079V132.5706H709.6347V14.6455Z"></path><path d="M811.3004 14.6455H839.5309V87.366C839.5309 115.0605 820.2341 134 791.6462 134C763.237 134 743.7615 114.7032 743.7615 87.902C743.7615 61.1009 762.1649 41.6254 787.7154 41.6254C797.8998 41.6254 806.2975 44.3055 811.3004 49.487V14.6455ZM791.6462 66.9971C780.0021 66.9971 770.5626 76.3566 770.5626 87.902C770.5626 99.4475 780.0021 108.8069 791.6462 108.8069C803.2903 108.8069 812.7298 99.4475 812.7298 87.902C812.7298 76.3566 803.2903 66.9971 791.6462 66.9971Z"></path><path fill="#254BB5" data-brand-accent="true" d="M861.6865 10C869.7782 10 876.3378 16.5596 876.3378 24.6513C876.3378 32.743 869.7782 39.3026 861.6865 39.3026C853.5949 39.3026 847.0352 32.743 847.0352 24.6513C847.0352 16.5596 853.5949 10 861.6865 10Z"></path><path d="M847.7499 46.0922H875.6231V132.5706H847.7499V46.0922Z"></path><path d="M885.6289 53.2392C895.992 46.0922 909.2139 41.6254 924.7586 41.6254C952.8105 41.6254 970.3205 54.1326 970.3205 77.5389V120.9568C957.456 129.7118 940.6606 134 922.6145 134C895.8133 134 880.9834 125.0663 880.9834 107.5562C880.9834 89.3314 895.992 78.9683 921.8998 78.9683H942.4473C941.9113 69.1412 935.479 64.4957 924.5799 64.4957C914.2168 64.4957 906.3551 67.1758 899.3868 71.2853L885.6289 53.2392ZM942.4473 96.2997H923.6865C913.6808 96.2997 908.1419 99.8732 908.1419 106.1268C908.1419 112.3804 913.6808 115.9539 921.8998 115.9539C929.5828 115.9539 936.3724 113.9885 941.3753 111.1297C942.09 110.5937 942.4473 109.879 942.4473 108.9856V96.2997Z"></path><path d="M975.3234 25.5447C981.7557 18.755 991.4041 12.8588 998.7298 11.4294C1001.4099 10.8934 1003.1966 11.9654 1003.1966 15.0029V132.5706H975.3234V25.5447Z"></path></g></svg></h1>
     <button class="extbtn" id="site" title="modeldial.com"></button>
+    <div id="boards" class="tabs"></div>
     <span class="grow"></span>
     <span class="gwline" id="gwline"></span>
+    <input id="find" type="search" autocomplete="off" spellcheck="false">
+    <button id="only" type="button" aria-pressed="false"></button>
     <button class="extbtn" id="refresh" title="Refresh"></button>
   </header>
   <main id="list" aria-busy="false"></main>

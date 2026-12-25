@@ -389,17 +389,16 @@ async function pickedSoon(directory, pid, mid, want, tries = 6) {
 
 // ---- modeldial scores ----
 //
-// GET /api/scores maps each gateway model to modeldial.com's leaderboard
-// (overview.json: snapshot entries give each model's overall_score and its
-// five axes, best per model across reasoning efforts; metrics give that
-// entry's elapsed time and cost; displayNames, modelReleaseDates and
-// newModelIds give the name, release date and "new" flag) and hands the
-// page {modelId: {score, axes, effort, efforts, ms, cost, release, isNew,
-// match, name}}. The mapping is intentionally simple: both sides are
-// tokenized (lowercase, split at letters/digits, date-like and size-like
-// tokens dropped), and a modeldial model matches when every one of its
-// tokens is in the gateway name and at most half of the gateway name's
-// tokens are extra, or when the token sets are near-equal (f1). Names are
+// GET /api/scores maps each gateway model to modeldial.com's leaderboards
+// (BOARDS below) and hands the page {boards: {<board>: {published, total,
+// scores: {modelId: {match, name, score, rank, effort, effortName, axes,
+// ms, cost, tps, others, release, isNew, icon} | null}} | {error}}}: the best
+// of a model's reasoning efforts on that board, its others (the same
+// figures each, best first), and its rank on the whole board. Both sides
+// are tokenized (lowercase, split at letters/digits), and matchScore below
+// says when two names are one model: the version, the tier words and any
+// snapshot date must agree, and so must every word that isn't a mere
+// maker's name or release note. Names are
 // matched too (display names carry versions ids lack: "DeepSeek V4.1
 // Flash (1017)" for deepseek-flash), and the whole tail after each slash
 // is tried, since relays namespace their ids.
@@ -480,24 +479,32 @@ async function iconBytes(name) {
   return v
 }
 
-let mdCache = { at: 0, best: null }
-let mdFlight = null // the look at the site in flight, shared by every ask
+// joinDates is s in lowercase, a dashed date in one piece (2025-08-07)
+const joinDates = (s) => String(s ?? "").toLowerCase().replace(/(?<!\d)(20\d\d)[-_.](\d\d)[-_.](\d\d)(?!\d)/g, "$1$2$3")
+
+// stampsOf is the snapshot dates a name carries, each as its month and day,
+// the one form every spelling has: 20261214, 261214 and 1214 are one
+export function stampsOf(s) {
+  const chunks = joinDates(s).match(/[\p{L}\p{N}]+/gu) || []
+  return chunks.filter((c) => /^(\d{4}|\d{6}|\d{8})$/.test(c)).map((c) => c.slice(-4))
+}
 
 // tokensOf normalizes a name for matching: lowercase, split at anything
 // that isn't a letter or digit and at every letter/digit boundary. With
 // drop, tokens that carry no meaning for a model's identity go: a bare
-// four-digit number (a snapshot date, "1017") and a bare size ("1m").
-// They are kept raw for tie-breaks: "(1017)" in a display name should
-// answer an id that ends in 1017, "(0910)" should not.
-function tokensOf(s, drop = true) {
+// date ("1017", "20250514") and a context size ("1m"). A parameter count
+// ("27b") stays: it tells one model from another.
+// The dates are read apart (stampsOf): they tell a model's snapshots apart.
+export function tokensOf(s, drop = true) {
   const out = []
   // letters and digits of any script, split at every letter/digit
   // boundary: a Chinese name is one token a run
-  for (const chunk of String(s ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || []) {
+  for (const chunk of joinDates(s).match(/[\p{L}\p{N}]+/gu) || []) {
+    // a snapshot date (20250514, 260915) or a context size ("1m", "128k")
+    // is dropped whole, before "1m" is split into a stray version "1"
+    if (drop && /^(\d{4}|\d{6}|\d{8}|\d+[mk])$/.test(chunk)) continue
     for (const t of chunk.split(/(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})/u)) {
-      if (!t) continue
-      if (drop && (/^\d{4}$/.test(t) || /^\d+[mkb]$/.test(t))) continue
-      out.push(t)
+      if (t) out.push(t)
     }
   }
   return out
@@ -518,88 +525,231 @@ function multisetInter(G, M) {
   return n
 }
 
+// sameModel is whether two names can be one model at all: the version's
+// numbers must be the same in order, and so must the words that name a
+// tier or a kind. Without it claude-opus-4-6 shares three tokens of four
+// with "Claude Opus 5.6" and would wear its score. What M says beyond G
+// must be SOFT, words that name no other model: claude-sonnet-4-5 lacks the
+// "haiku" of "Claude Haiku 4.5", and is not it.
+const TIERS = new Set([
+  "mini", "nano", "lite", "flash", "air", "turbo", "pro", "max", "plus", "ultra",
+  "vision", "image", "video", "audio", "speech", "tts", "transcribe", "realtime", "embedding", "embeddings", "rerank", "ocr", "coder", "codex",
+])
+const SOFT = new Set([
+  "anthropic", "claude", "openai", "google", "moonshot", "kimi", "minimax", "zhipu", "qwen", "xai", "meta", "nvidia", "baidu", "bytedance", "doubao", "mistralai", "amazon",
+  "v", "preview", "free", "exp", "alpha", "beta", "latest", "dev", "contributor", "for", "coding", "expires", "on",
+])
+const isNum = (t) => /^\d+$/.test(t)
+function sameModel(G, M) {
+  const nums = (T) => T.filter(isNum).join(".")
+  const tiers = (T) => T.filter((t) => TIERS.has(t)).sort().join(" ")
+  return nums(G) === nums(M) && tiers(G) === tiers(M) && M.every((t) => isNum(t) || SOFT.has(t) || G.includes(t))
+}
+
 function cmpRank(a, b) {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i] ? 1 : -1
   return 0
 }
 
-async function modeldialBest() {
-  const now = Date.now()
-  if (mdCache.best && now - mdCache.at < MODELDIAL_TTL) return mdCache.best
-  if (mdFlight) return mdFlight
-  mdFlight = loadModeldialBest(now).finally(() => (mdFlight = null))
-  return mdFlight
+// ---- the boards ----
+//
+// modeldial publishes more than one leaderboard of models, each a file of
+// its own (named on its page's own Dataset record):
+//
+//   coding      overview.json: five axes at the weights of its policy —
+//               backend, frontend, autonomous delivery ("mainline_closure",
+//               which took the knowledge axis's place), aesthetics,
+//               maintainability — plus elapsed time, cost, output speed
+//   autonomous  overview.json's autonomousExecution: five sub-axes
+//   writing     writing-leaderboard.json: eight sub-axes, keyed in Chinese
+//   facts       anti-hallucination-leaderboard.json: five. "Facts held" is
+//               subaxes.constraint_adherence, as the site's own page reads it
+//
+// The harness board ranks coding tools on one model, not models: left out.
+// Each file is read on its own, kept ten minutes, and the last good copy
+// answers when a read fails, so one board down takes no other with it.
+const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : null)
+const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {})
+
+const files = new Map() // url → { at, json, flight }
+async function readFile(url) {
+  const f = files.get(url) || { at: 0, json: null, flight: null }
+  files.set(url, f)
+  if (f.json && Date.now() - f.at < MODELDIAL_TTL) return f.json
+  f.flight ||= (async () => {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) })
+      if (!res.ok) throw new Error(`modeldial answered ${res.status}`)
+      f.json = await res.json()
+      f.at = Date.now()
+    } catch (e) {
+      if (!f.json) throw e
+      f.at = Date.now() - MODELDIAL_TTL + 60e3 // the old copy, asked again in a minute
+    } finally {
+      f.flight = null
+    }
+    return f.json
+  })()
+  return f.flight
 }
 
-async function loadModeldialBest(now) {
-  const res = await fetch(MODELDIAL_URL, { signal: AbortSignal.timeout(15000) })
-  if (!res.ok) throw new Error(`modeldial answered ${res.status}`)
-  const j = await res.json()
-  // a page without its snapshot list is no data: caching it would pin an
-  // empty leaderboard for ten minutes
-  if (!j || !Array.isArray(j?.snapshot?.entries) || !j.snapshot.entries.length) {
-    throw new Error("modeldial's data has no snapshot")
-  }
-  const names = j?.displayNames && typeof j.displayNames === "object" ? j.displayNames : {}
-  const dates = j?.modelReleaseDates && typeof j.modelReleaseDates === "object" ? j.modelReleaseDates : {}
-  const news = new Set(Array.isArray(j?.newModelIds) ? j.newModelIds : [])
-  const metrics = j?.metrics && typeof j.metrics === "object" ? j.metrics : {}
-  const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : null)
-  // a key looks up its value by the model id itself, or by the id a
-  // vendor-prefixed key ends in (anthropic/claude-fable-5.2)
-  const byKey = (obj, id) => {
-    if (obj[id] !== undefined) return obj[id]
-    for (const k of Object.keys(obj)) if (k.endsWith("/" + id)) return obj[k]
-    return undefined
-  }
+// a key looks up its value by the model id itself, or by the id a
+// vendor-prefixed key ends in (anthropic/claude-fable-5.2)
+function byKey(o, id) {
+  if (o[id] !== undefined) return o[id]
+  for (const k of Object.keys(o)) if (k.endsWith("/" + id)) return o[k]
+  return undefined
+}
+
+// ranked is a board's entries as one row per model, the best effort of
+// each, in the board's order. about is overview.json, for the names, the
+// dates and the "new" flags the other files don't carry.
+export function ranked(entries, about) {
+  const names = obj(about?.displayNames)
+  const dates = obj(about?.modelReleaseDates)
+  const efforts = obj(about?.effortDisplayNames)
+  const news = new Set(Array.isArray(about?.newModelIds) ? about.newModelIds : [])
   const byId = new Map()
-  for (const e of Array.isArray(j?.snapshot?.entries) ? j.snapshot.entries : []) {
-    if (!e || typeof e.model_id !== "string" || typeof e.overall_score !== "number") continue
-    const cur = byId.get(e.model_id)
-    if (!cur) {
-      byId.set(e.model_id, { best: e, efforts: new Set([e.reasoning_effort]) })
-    } else {
-      cur.efforts.add(e.reasoning_effort)
-      if (e.overall_score > cur.best.overall_score) cur.best = e
-    }
+  for (const e of entries) {
+    if (typeof e.id !== "string" || !e.id || num(e.score) === null) continue
+    const cur = byId.get(e.id)
+    const effort = String(e.effort || "")
+    if (!cur) byId.set(e.id, new Map([[effort, e]]))
+    else if (!cur.has(effort) || e.score > cur.get(effort).score) cur.set(effort, e)
   }
-  const best = []
-  for (const [id, { best: e, efforts }] of byId) {
-    let name = names[id] || ""
-    if (!name) for (const k of Object.keys(names)) if (k.endsWith("/" + id)) { name = names[k]; break }
-    // the best entry's own run: how long it took and what it cost
-    const m = metrics[e.candidate_id]
-    const o = m && typeof m.overall === "object" ? m.overall : null
-    const toks = [tokensOf(id)]
-    const raw = [tokensOf(id, false)]
-    if (name) {
-      toks.push(tokensOf(name))
-      raw.push(tokensOf(name, false))
-    }
-    best.push({
+  const out = []
+  for (const [id, tried] of byId) {
+    // every effort the board tested, the best first: it is the model's score
+    const tiers = [...tried].sort((x, y) => y[1].score - x[1].score).map(([effort, e]) => ({
+      effort,
+      effortName: String(obj(efforts[id])[effort] || effort), // as the site words it
+      score: e.score,
+      axes: e.axes,
+      ms: e.ms ?? null,
+      cost: e.cost ?? null,
+      tps: e.tps ?? null,
+    }))
+    const e = tried.get(tiers[0].effort)
+    const name = String(e.name || byKey(names, id) || "")
+    const forms = name ? [id, name] : [id]
+    out.push({
       id,
       name,
-      score: e.overall_score,
-      effort: String(e.reasoning_effort || ""),
-      efforts: efforts.size,
+      ...tiers[0],
+      others: tiers.slice(1),
       icon: iconOf(id, name),
-      axes: {
-        backend: num(e.backend_score),
-        frontend: num(e.frontend_score),
-        knowledge: num(e.knowledge_score),
-        aesthetic: num(e.aesthetic_score),
-        maintainability: num(e.maintainability_score),
-      },
-      ms: o ? num(o.elapsed_ms) : null,
-      cost: o ? num(o.estimated_api_cost_usd) : null,
       release: String(byKey(dates, id) || ""),
       isNew: news.has(id) || [...news].some((k) => k.endsWith("/" + id)),
-      toks,
-      raw,
+      toks: forms.map((f) => tokensOf(f)),
+      stamps: forms.flatMap(stampsOf),
     })
   }
-  mdCache = { at: now, best }
-  return best
+  out.sort((x, y) => y.score - x.score)
+  out.forEach((m, i) => (m.rank = i + 1))
+  return out
+}
+
+const list = (x, what) => {
+  // a file without its rows is no data: say so, not "no models"
+  if (!Array.isArray(x) || !x.length) throw new Error(`modeldial's ${what} has no rows`)
+  return x
+}
+const subScores = (o, keys) => Object.fromEntries(Object.entries(keys).map(([k, from]) => [k, num(obj(obj(o)[from]).score)]))
+
+export const BOARDS = {
+  coding: {
+    url: MODELDIAL_URL,
+    read(j) {
+      // the publisher's own list of what its board doesn't show
+      const hidden = new Set(Array.isArray(j?.hiddenModelIds) ? j.hiddenModelIds : [])
+      const metrics = obj(j?.metrics)
+      const entries = list(j?.snapshot?.entries, "coding board")
+        .filter((e) => e && !hidden.has(e.model_id) && !hidden.has(e.candidate_id))
+        .map((e) => {
+          const m = obj(metrics[e.candidate_id])
+          const speed = obj(obj(m.frontend).output_speed)
+          return {
+            id: e.model_id,
+            effort: e.reasoning_effort,
+            score: e.overall_score,
+            axes: {
+              backend: num(e.backend_score),
+              frontend: num(e.frontend_score),
+              delivery: num(e.mainline_closure_score),
+              aesthetic: num(e.aesthetic_score),
+              maintainability: num(e.maintainability_score),
+            },
+            ms: num(obj(m.overall).elapsed_ms),
+            cost: num(obj(m.overall).estimated_api_cost_usd),
+            tps: num(speed.tokens_per_second),
+          }
+        })
+      return { entries, published: j?.snapshot?.published_at }
+    },
+  },
+  autonomous: {
+    url: MODELDIAL_URL,
+    read(j) {
+      const b = obj(j?.autonomousExecution)
+      const entries = list(b.rows, "autonomous board").map((r) => {
+        const seconds = num(r?.insights?.total_elapsed_seconds)
+        return {
+          id: r?.model_id,
+          name: r?.display_name,
+          effort: r?.reasoning_effort,
+          score: r?.summary?.score,
+          axes: subScores(r?.summary?.subaxes, {
+            goal: "delivery", resilience: "resilience", verification: "verification", risk: "risk_handling", steps: "execution_economy",
+          }),
+          ms: seconds === null ? null : seconds * 1000,
+          cost: num(r?.insights?.total_cost_usd),
+        }
+      })
+      return { entries, published: b.published_at }
+    },
+  },
+  writing: {
+    url: "https://modeldial.com/data/writing-leaderboard.json",
+    read(j) {
+      const entries = list(j?.rows, "writing board").map((r) => ({
+        id: r?.model_id,
+        name: r?.display_name,
+        effort: r?.reasoning_effort,
+        score: r?.summary?.score,
+        axes: subScores(r?.summary?.subaxes, {
+          semantics: "语义与事实", evidence: "材料综合与取舍", intent: "意图与语境", rules: "指令与边界",
+          prose: "中文表达", genre: "文体与场景适配", flow: "结构与推进", complete: "内容完成度",
+        }),
+      }))
+      return { entries, published: j?.published_at }
+    },
+  },
+  facts: {
+    url: "https://modeldial.com/data/anti-hallucination-leaderboard.json",
+    read(j) {
+      const entries = list(j?.rows, "anti-hallucination board")
+        .filter((r) => r?.status === "ranked") // an unfinished one holds no rank there
+        .map((r) => ({
+          id: r.model_id,
+          name: r.display_name,
+          score: r.score,
+          axes: {
+            claims: num(r.breakdown?.claimed_delivery_pass_rate),
+            closeout: num(r.breakdown?.closure_score_index),
+            grounds: num(r.breakdown?.diagnostic_evidence_rate),
+            ...subScores(r.subaxes, { fidelity: "source_fidelity", held: "constraint_adherence" }),
+          },
+        }))
+      return { entries, published: j?.published_at }
+    },
+  },
+}
+
+async function readBoard(key) {
+  const b = BOARDS[key]
+  const [j, about] = await Promise.all([readFile(b.url), readFile(MODELDIAL_URL).catch(() => null)])
+  const { entries, published } = b.read(j)
+  return { best: ranked(entries, about), published: String(published || "") }
 }
 
 // matchScore is the best modeldial match for one gateway model, or null.
@@ -607,25 +757,33 @@ async function loadModeldialBest(now) {
 // ids), its last segment and the label agents' lists call it. A modeldial
 // model matches when all of its tokens are in the candidate and at most
 // half of the candidate's are extra (a namespace like MaaS-Pub-Zhipu
-// ahead of glm-5.3), or when the token sets are near-equal (f1). Ties go
-// to the raw tokens a filtered match dropped, then to the higher score,
-// so "(1017)" answers an id ending in 1017, and a family judged alike
-// reads alike.
-function matchScore(row, best) {
+// ahead of glm-5.3), or when the token sets are near-equal (f1); either
+// way sameModel must hold.
+//
+// A snapshot date rules first: when both sides carry one, a model of
+// another date is never the answer, whatever else agrees. The id's date
+// counts, else its label's (minimax-code's "DeepSeek-Flash" is labelled
+// DeepSeek-Flash-1214, and the board's "deepseek-flash" is the 1017 one). A
+// date that agrees also stands in for a version the name leaves out. With
+// no date to go by, ties go to the newest release, then the higher score.
+export function matchScore(row, best) {
   const segs = row.id.split("/")
   // a label reads "Qwen4-Max · provider › account": the name ahead of
   // the "·" is the one to match, the trail behind it names its source
   const label = String(row.name || "").split("·")[0].trim()
   const cands = [...new Set([segs.slice(1).join("/"), segs[segs.length - 1], segs.slice(2).join("/"), label, row.name].filter(Boolean))]
+  const dated = stampsOf(segs.slice(1).join("/"))
+  const stamps = dated.length ? dated : stampsOf(label)
   let top = null
   for (const cand of cands) {
     const G = tokensOf(cand)
-    const Graw = tokensOf(cand, false)
     if (!G.length) continue
     for (const m of best) {
-      for (let i = 0; i < m.toks.length; i++) {
-        const M = m.toks[i]
-        if (!M.length) continue
+      const stamped = stamps.some((d) => m.stamps.includes(d))
+      if (stamps.length && m.stamps.length && !stamped) continue
+      for (const form of m.toks) {
+        const M = stamped && !G.some(isNum) ? form.filter((t) => t !== "v" && !isNum(t)) : form
+        if (!M.length || !sameModel(G, M)) continue
         const inter = multisetInter(G, M)
         if (!inter) continue
         const covG = inter / G.length
@@ -633,27 +791,12 @@ function matchScore(row, best) {
         const f1 = (2 * covG * covM) / (covG + covM)
         const exact = inter === G.length && inter === M.length
         if (!exact && !(covM === 1 && covG >= 0.5) && f1 < 0.75) continue
-        const rank = [exact ? 2 : 1, f1, covG, multisetInter(Graw, m.raw[i] || M), m.score]
-        if (!top || cmpRank(rank, top.rank) > 0) {
-          top = {
-            rank,
-            score: m.score,
-            match: m.id,
-            name: m.name,
-            effort: m.effort,
-            efforts: m.efforts,
-            icon: m.icon,
-            axes: m.axes,
-            ms: m.ms,
-            cost: m.cost,
-            release: m.release,
-            isNew: m.isNew,
-          }
-        }
+        const rank = [stamped ? 1 : 0, exact ? 1 : 0, f1, covG, m.release || "", m.score]
+        if (!top || cmpRank(rank, top.rank) > 0) top = { rank, model: m }
       }
     }
   }
-  return top
+  return top?.model || null
 }
 
 // scoringList is what /api/scores scores: the gateway's models and then
@@ -682,32 +825,36 @@ async function scoringList(directory) {
   return out
 }
 
+// gatewayScores is every board's answer for the listed models: a board that
+// can't be read says so in its own error, beside the ones that can. Only
+// with none of them is the whole an error.
 async function gatewayScores(directory) {
   const listed = await scoringList(directory)
-  const best = await modeldialBest()
-  const scores = {}
-  let matched = 0
-  for (const m of listed) {
-    // a routing group is no model: nothing to score
-    const hit = m.group ? null : matchScore(m, best)
-    scores[m.id] = hit
-      ? {
-          score: hit.score,
-          match: hit.match,
-          name: hit.name,
-          effort: hit.effort,
-          efforts: hit.efforts,
-          icon: hit.icon,
-          axes: hit.axes,
-          ms: hit.ms,
-          cost: hit.cost,
-          release: hit.release,
-          isNew: hit.isNew,
+  const boards = {}
+  await Promise.all(
+    Object.keys(BOARDS).map(async (key) => {
+      try {
+        const { best, published } = await readBoard(key)
+        const scores = {}
+        for (const m of listed) {
+          // a routing group is no model: nothing to score
+          const hit = m.group ? null : matchScore(m, best)
+          if (!hit) {
+            scores[m.id] = null
+            continue
+          }
+          const { id, toks, stamps, ...shown } = hit
+          scores[m.id] = { match: id, ...shown }
         }
-      : null
-    if (hit) matched++
-  }
-  return { count: listed.length, matched, scores }
+        boards[key] = { published, total: best.length, scores }
+      } catch (e) {
+        boards[key] = { error: String(e?.message || e) }
+      }
+    })
+  )
+  const all = Object.values(boards)
+  if (all.every((b) => b.error)) throw new Error(all[0].error)
+  return { count: listed.length, boards }
 }
 
 // start brings the service up when magpie's host loads this plugin, with
@@ -839,7 +986,7 @@ export function start({ directory: configDir, options } = {}) {
       let out, status
       try {
         const s = await gatewayScores(directory)
-        out = { ok: true, at: new Date().toISOString(), source: MODELDIAL_URL, ...s }
+        out = { ok: true, at: new Date().toISOString(), source: MODELDIAL_SITE, ...s }
         status = 200
       } catch (e) {
         out = { ok: false, error: String(e?.message || e) }
@@ -951,7 +1098,7 @@ export function start({ directory: configDir, options } = {}) {
       // ask again for a while before giving up
       setTimeout(() => {
         if (server === service) listen()
-      }, 1500)
+      }, tries <= 10 ? 200 : 1500) // it usually lets go at once
       return
     }
     console.error(`modeldial: the service on 127.0.0.1:${port}: ${e.message}`)
