@@ -6,6 +6,7 @@
 
 - Node **18+**（服务用到 `fetch`、`AbortSignal.timeout`、顶层 await）。
 - 无需安装任何依赖：插件只用 Node 内置模块。
+- 本地调试：`magpie plugin add <仓库的绝对路径>`；改了 `server.js` 后停用再启用插件，改了 `ui.html` / `ui.js` 只需刷新页面。
 - 自测：`npm test`（语法检查 + 启动本地服务验证 `/`、`/api/all`、Host/Origin 校验，不需要 magpie 或网关在场）。
 
 ## 改动约定

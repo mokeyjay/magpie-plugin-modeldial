@@ -1,6 +1,6 @@
 {
   "name": "magpie-plugin-modeldial",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Modeldial: a page in magpie's window showing every model the gateway serves, ranked and scored against modeldial.com's leaderboards — coding, autonomous execution, writing and anti-hallucination, each with its own axes — one row per model with its maker's icon and the gateway's own names under it",
   "type": "module",
   "main": "index.js",
@@ -29,7 +29,7 @@
   "author": "mokeyjay",
   "repository": {
     "type": "git",
-    "url": "https://github.com/mokeyjay/magpie-plugin-modeldial.git"
+    "url": "git+https://github.com/mokeyjay/magpie-plugin-modeldial.git"
   },
   "homepage": "https://github.com/mokeyjay/magpie-plugin-modeldial",
   "bugs": {
